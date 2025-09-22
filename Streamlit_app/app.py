@@ -3,20 +3,16 @@ import requests
 from requests.exceptions import RequestException, ConnectionError, Timeout
 import json
 import pandas as pd
+from pdf_utils import generate_prediction_pdf
 
-# Configuration
-API_URL = "http://127.0.0.1:8000"  # Local FastAPI server
+API_URL = "http://127.0.0.1:8000" 
 
-# Load car names from the cleaned dataset
 import pandas as pd
 import os
 
-# Get the path to the cleaned dataset
 dataset_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Data", "cleaned_car_data.csv")
 
-# Load all car names from the dataset
 try:
-    # Try multiple possible paths
     possible_paths = [
         dataset_path,
         os.path.join("Data", "cleaned_car_data.csv"),
@@ -39,7 +35,6 @@ try:
         
 except Exception as e:
     print(f"Error loading car names: {e}")
-    # Fallback to a basic list if dataset can't be loaded
     CAR_NAMES = [
         'Maruti 800 AC', 'Maruti Wagon R LXI Minor', 'Hyundai Verna 1.6 SX',
         'Datsun RediGO T Option', 'Honda Amaze VX i-DTEC', 'Maruti Alto LX BSIII',
@@ -276,6 +271,32 @@ if predict_btn:
                             st.write(f"**{model.replace('_', ' ').title()}**")
                         with col2:
                             st.write(f"₹{format_indian_number(int(res['prediction']))} ({res['confidence']*100:.2f}%)")
+
+                # Download PDF (no model name)
+                pdf_details = {
+                    "Car Name": input_data['Car_Name'],
+                    "Year": input_data['Year'],
+                    "Present Price": f"₹{format_indian_number(int(input_data['Present_Price']))}",
+                    "Driven KMs": format_indian_number(int(input_data['Driven_kms'])),
+                    "Fuel Type": input_data['Fuel_Type'],
+                    "Selling Type": input_data['Selling_type'],
+                    "Transmission": input_data['Transmission'],
+                    "Owner": owner_label,
+                    "Mileage": f"{mileage_kmpl:.1f} km/l",
+                    "Predicted Price": f"₹{format_indian_number(int(result['predicted_price']))}",
+                    "Confidence": f"{result['confidence']*100:.2f}%",
+                }
+                try:
+                    pdf_bytes = generate_prediction_pdf(pdf_details)
+                    st.download_button(
+                        label="⬇️ Download Prediction PDF",
+                        data=pdf_bytes,
+                        file_name="car_price_prediction.pdf",
+                        mime="application/pdf",
+                        use_container_width=True,
+                    )
+                except Exception:
+                    st.info("PDF generator not available. Install 'fpdf' to enable PDF downloads.")
 
 # Footer
 st.markdown("---")

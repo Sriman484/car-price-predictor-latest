@@ -24,9 +24,6 @@ models = {
     "xgboost": xgb_model
 }
 
-# --------------------------
-# Utility helpers (human-friendly)
-# --------------------------
 
 def compute_mileage_depreciation_factor(driven_kms: int) -> float:
     """Return a multiplicative factor (<=1) that reduces price as KMs increase."""
@@ -37,35 +34,32 @@ def compute_mileage_depreciation_factor(driven_kms: int) -> float:
         return 0.95
     if kms < 150000:
         return 0.90
-    # Start at 0.85 for >=150k, reduce 1% per extra 10k, floor at 0.70
     extra_10k = max(0, (kms - 150000) // 10000)
     return max(0.70, 0.85 - 0.01 * extra_10k)
 
 
 def compute_age_appreciation_factor(year: int) -> float:
-    """Return a factor that mildly adjusts price based on how new the car is.
-    0 years old gets +6%, then gradually decreases as the car ages.
+    """Smooth, monotonic year factor so each year changes price evenly.
+    0 years old => 1.06; decreases by 0.008 per year; floor at 0.90 (>=20 yrs).
     """
     from datetime import datetime
     current_year = datetime.now().year
     car_age_years = max(0, int(current_year - int(year)))
-    if car_age_years == 0:
-        return 1.06
-    if car_age_years == 1:
-        return 1.04
-    if car_age_years == 2:
-        return 1.03
-    if car_age_years == 3:
-        return 1.02
-    if car_age_years == 4:
-        return 1.01
-    if car_age_years <= 7:
-        return 1.00
-    if car_age_years <= 10:
-        return 0.98
-    if car_age_years <= 15:
-        return 0.95
-    return 0.92
+    step = 0.008
+    factor = 1.06 - step * min(car_age_years, 20)
+    return float(max(0.90, min(1.06, factor)))
+
+
+def compute_baseline_age_depreciation(year: int) -> float:
+    """Simple baseline: ~4% value loss per year capped at 50%.
+    Returns multiplicative factor to apply to present price.
+    """
+    from datetime import datetime
+    current_year = datetime.now().year
+    age_years = max(0, int(current_year - int(year)))
+    annual = 0.04
+    total_drop = min(0.50, annual * age_years)
+    return float(max(0.50, 1.0 - total_drop))
 
 
 def compute_fuel_efficiency_factor(mileage_kmpl: Optional[float]) -> float:
@@ -89,7 +83,6 @@ def clamp_prediction(value: float, low: float, high: float) -> float:
     """Clamp numeric prediction in [low, high]."""
     return min(max(value, low), high)
 
-# Load dataset stats for confidence calibration (min/max ranges) and arrays
 try:
     dataset_paths = [
         os.path.join(DATA_DIR, "cleaned_car_data.csv"),
@@ -108,18 +101,15 @@ try:
         KMS_MIN = int(_df_stats["Driven_kms"].min())
         KMS_MAX = int(_df_stats["Driven_kms"].max())
 
-        # Arrays for neighborhood confidence
         DS_YEAR = _df_stats["Year"].to_numpy(dtype=float)
         DS_PRICE = _df_stats["Present_Price"].to_numpy(dtype=float)
         DS_KMS = _df_stats["Driven_kms"].to_numpy(dtype=float)
         DS_SELL = _df_stats.get("Selling_Price", pd.Series([np.nan]*len(_df_stats))).to_numpy(dtype=float)
 
-        # Normalization parameters
         YEAR_MEAN, YEAR_STD = float(np.mean(DS_YEAR)), float(np.std(DS_YEAR) or 1.0)
         PRICE_MEAN, PRICE_STD = float(np.mean(DS_PRICE)), float(np.std(DS_PRICE) or 1.0)
         KMS_MEAN, KMS_STD = float(np.mean(DS_KMS)), float(np.std(DS_KMS) or 1.0)
     else:
-        # Sensible fallbacks
         YEAR_MIN, YEAR_MAX = 1990, 2025
         PRICE_MIN, PRICE_MAX = 20000.0, 5000000.0
         KMS_MIN, KMS_MAX = 0, 300000
@@ -142,11 +132,9 @@ except Exception:
     PRICE_MEAN, PRICE_STD = 2000000.0, 1500000.0
     KMS_MEAN, KMS_STD = 60000.0, 40000.0
 
-# Precompute per-model residual std (RMSE-like) on a sample for calibration
 MODEL_RMSE: Dict[str, float] = {"linear_regression": 0.20, "random_forest": 0.15, "xgboost": 0.10}
 try:
     if _df_stats is not None and len(_df_stats) > 0:
-        # Sample up to 800 rows for performance
         sample_df = _df_stats.sample(n=min(800, len(_df_stats)), random_state=17).reset_index(drop=True)
 
         owner_inv_map = {"First Owner": 0, "Second Owner": 1, "Third Owner": 2, "Fourth & Above Owner": 3}
@@ -173,11 +161,9 @@ try:
             try:
                 y_pred = model.predict(PROC).astype(float)
                 residuals = y_pred - y_true
-                # Robust scale: median absolute deviation as fallback
                 rmse = float(np.sqrt(np.nanmean((residuals) ** 2)))
                 if not np.isfinite(rmse) or rmse == 0:
                     rmse = float(np.nanmedian(np.abs(residuals))) or 1.0
-                # Normalize by price scale to get 0..1-ish
                 scale = max(1.0, np.nanmedian(np.abs(y_true)) or PRICE_MEAN)
                 MODEL_RMSE[name] = min(0.99, max(0.02, rmse / scale))
             except Exception:
@@ -369,6 +355,12 @@ def make_prediction_with_confidence(model, features: CarFeatures, model_name: st
         mileage_eff_factor = compute_fuel_efficiency_factor(features.Mileage_kmpl)
 
         adjusted_prediction = raw_prediction * mileage_factor * age_factor * mileage_eff_factor
+
+        # Blend with a simple baseline depreciation model to smooth year jumps
+        baseline_age_factor = compute_baseline_age_depreciation(features.Year)
+        baseline_price = float(features.Present_Price) * baseline_age_factor * mileage_factor * mileage_eff_factor
+        # Conservative blend: mostly model, some baseline to reduce volatility
+        adjusted_prediction = 0.8 * adjusted_prediction + 0.2 * baseline_price
 
         # Clamp unrealistic predictions
         min_reasonable = 20000.0

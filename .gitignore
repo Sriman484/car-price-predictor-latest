@@ -1,0 +1,47 @@
+# Python bytecode and build artifacts
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Virtual environments
+venv/
+.venv/
+env/
+.env/
+.env.*
+.python-version
+
+# Editors/OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Streamlit
+.streamlit/
+
+# Locks
+uv.lock
+poetry.lock
+Pipfile.lock
+
+# Data (keep cleaned dataset only)
+Data/*.csv
+!Data/cleaned_car_data.csv
+
+# Logs and caches
+.cache/
+*.log

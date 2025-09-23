@@ -290,13 +290,14 @@ if predict_btn:
                     pdf_bytes = generate_prediction_pdf(pdf_details)
                     st.download_button(
                         label="⬇️ Download Prediction PDF",
-                        data=pdf_bytes,
+                        data=bytes(pdf_bytes),
                         file_name="car_price_prediction.pdf",
                         mime="application/pdf",
                         use_container_width=True,
                     )
-                except Exception:
-                    st.info("PDF generator not available. Install 'fpdf' to enable PDF downloads.")
+                except Exception as e:
+                    st.error(f"PDF generation failed: {str(e)}")
+                    st.info("If you see 'fpdf not installed', please install it with: pip install fpdf2")
 
 # Footer
 st.markdown("---")

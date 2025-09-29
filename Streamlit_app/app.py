@@ -177,9 +177,6 @@ col1, col2 = st.columns(2)
 with col1:
     predict_btn = st.button("🎯 Predict Best Model", use_container_width=True)
 
-# Hint about effect of mileage on price
-st.caption("Note: Increasing Driven KMs will generally decrease the predicted price.")
-
 # Helper function for API calls
 def make_api_request(endpoint, data):
     """Make API request with proper error handling"""
@@ -190,7 +187,7 @@ def make_api_request(endpoint, data):
             timeout=30,
             headers={"Content-Type": "application/json"}
         )
-        response.raise_for_status()  # Raises an HTTPError for bad responses
+        response.raise_for_status()  
         return response.json(), None
     except ConnectionError:
         return None, "❌ Cannot connect to the API server. Please check if the FastAPI server is running."
@@ -298,7 +295,3 @@ if predict_btn:
                 except Exception as e:
                     st.error(f"PDF generation failed: {str(e)}")
                     st.info("If you see 'fpdf not installed', please install it with: pip install fpdf2")
-
-# Footer
-st.markdown("---")
-st.markdown("*Make sure your FastAPI server is running on the specified URL before making predictions.*")
